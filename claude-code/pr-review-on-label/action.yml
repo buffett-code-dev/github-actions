@@ -69,6 +69,7 @@ runs:
         allowed_bots: devin-ai-integration
         prompt: |
           ${{ github.repository }} の PR #${{ github.event.pull_request.number }} をレビューしてください。
+          チェックアウト済みのベースコミットのルートに `REVIEW.md` があれば、レビュー前に読み、記載された観点や基準を適用してください。
           gh pr view ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --comments で概要と、過去のレビュー結果（「## レビュー結果」で始まるコメント）を含む会話を確認してください。
           gh pr diff ${{ github.event.pull_request.number }} --repo ${{ github.repository }} で差分を確認してください。
 
