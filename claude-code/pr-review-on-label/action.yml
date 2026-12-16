@@ -79,12 +79,15 @@ runs:
           - 前回の指摘ごとの扱い（解消・回答あり・継続）を「前回からの変化」欄に書いてください。
 
           不具合、回帰、テスト不足を優先し、結果を gh pr comment で対象 PR に1件投稿してください。
-          冒頭にはレビューの結果(pass、changes_requested、needs_human)を示してください。
+          コメントの1行目は `## レビュー結果: pass` とし、判定に応じて `pass` を `changes_requested` または `needs_human` に置き換えてください。
+          コメント本文には今回の識別子として次の行をそのまま含めてください。
+          <!-- claude-review-result:${{ steps.ci-gate.outputs.comment_id }} -->
           コード変更、コミット、マージは行わないでください。
           対象コミット SHA は `${{ github.event.pull_request.head.sha }}` です。
           差分の取得前と結果の投稿直前に PR の最新 head SHA とベースブランチを確認し、
           対象 SHA または `${{ github.event.pull_request.base.ref }}` と異なる場合はレビュー結果を投稿せず終了してください。
-          レビュー結果には必ず対象コミット SHA を記載してください。
+          コメント本文には次の行をそのまま含めてください。
+          対象コミット: `${{ github.event.pull_request.head.sha }}`
 
           ${{ inputs.self_merge_policy_path != '' && format('
           セルフマージの事前判定も、同じコメントの「セルフマージ事前判定」欄に記載してください。
