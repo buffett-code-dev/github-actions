@@ -85,7 +85,10 @@ class ReviewStatus
     end
 
     verify_pr!
-    notify('レビュー処理が完了しました。別途投稿されたレビュー結果と対象コミット SHA を確認してください。結果が投稿されていない場合は Actions のログを確認してください。')
+    result = find_result_comment
+    raise Error, '対象コミットのレビュー結果コメントを確認できませんでした。Actions のログを確認してください。' unless result
+
+    notify("レビュー処理が完了しました。[レビュー結果](#{result.fetch('html_url')})を確認してください。")
   rescue StandardError, Interrupt => e
     report_error(e)
     raise
@@ -100,6 +103,23 @@ class ReviewStatus
     raise Error, "GitHub API の呼び出しに失敗しました（#{endpoint}）。" unless status.success?
 
     JSON.parse(json)
+  end
+
+  def find_result_comment
+    pages = request("repos/#{@repo}/issues/#{@pr_number}/comments", nil, ['--paginate', '--slurp', '-f', 'per_page=100'])
+    comments = pages.flatten(1)
+    status_comment = comments.find { |comment| comment.fetch('id').to_s == @comment_id }
+    author_id = status_comment&.dig('user', 'id')
+    return unless author_id
+
+    comments.find do |comment|
+      next unless comment.dig('user', 'id') == author_id
+
+      lines = comment['body'].to_s.lines.map(&:strip)
+      lines.first&.match?(/\A## レビュー結果: (pass|changes_requested|needs_human)\z/) &&
+        lines.include?("対象コミット: `#{@head}`") &&
+        lines.include?("<!-- claude-review-result:#{@comment_id} -->")
+    end
   end
 
   def notify(message)
