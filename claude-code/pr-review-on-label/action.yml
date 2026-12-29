@@ -73,6 +73,16 @@ runs:
           gh pr view ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --comments で概要と、過去のレビュー結果（「## レビュー結果」で始まるコメント）を含む会話を確認してください。
           gh pr diff ${{ github.event.pull_request.number }} --repo ${{ github.repository }} で差分を確認してください。
 
+          Bash で使えるコマンドは gh pr view、gh pr diff、gh pr comment です。gh api、gh pr checks、スクリプトの実行、ファイルへの書き出しは許可されていません。
+          リポジトリのファイルは Read、Grep、Glob で読んでください。
+          PR の最新 head SHA とベースブランチは、次のコマンドを単独で実行して確認してください。
+          gh pr view ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --json headRefOid,baseRefName
+          レビュー結果の投稿は、ほかのコマンドとつなげず、次の形で本文を標準入力から渡してください。それ以外の書き方は拒否されることがあります。
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file - <<'REVIEW_BODY'
+          （本文）
+          REVIEW_BODY
+          投稿が拒否された場合は、この形に直して投稿し直してください。
+
           指摘がレビューごとにぶれないよう、コードレビューの指摘は前回の結果を引き継いでください。
           - 直された指摘や、対応しない理由が返信された指摘は、修正が不十分か理由に反論できる場合だけ再び挙げてください。
           - 前回の結果に無かった新しい指摘は、そのことを明記してください。
@@ -135,6 +145,7 @@ runs:
         CI_URL: ${{ steps.ci-gate.outputs.ci_url }}
         REVIEW_OUTCOME: ${{ steps.claude.outcome }}
         REVIEW_CONCLUSION: ${{ steps.claude.outputs.conclusion }}
+        EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
         JOB_CANCELLED: 'false'
       run: ruby "$ACTION_PATH/review_status.rb" finish
 

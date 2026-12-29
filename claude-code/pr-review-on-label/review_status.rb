@@ -77,6 +77,7 @@ class ReviewStatus
   end
 
   def finish
+    log_permission_denials
     if @env['JOB_CANCELLED'] == 'true'
       raise Error, 'レビューの実行がキャンセルされました。'
     end
@@ -135,6 +136,24 @@ class ReviewStatus
     unless pr.fetch('labels').any? { |label| label.fetch('name') == @label }
       raise Error, "#{@label} ラベルが外されたため、レビュー依頼を終了します。"
     end
+  end
+
+  # Claude Code Action は拒否の件数しかログに出さないため、拒否された操作を実行結果のファイルから出力する。
+  def log_permission_denials
+    path = @env['EXECUTION_FILE'].to_s
+    return if path.empty?
+
+    result = JSON.parse(File.read(path)).reverse.find { |message| message['type'] == 'result' }
+    denials = result&.fetch('permission_denials', nil) || []
+    puts "権限がなく拒否された操作: #{denials.size} 件"
+    denials.each do |denial|
+      input = denial['tool_input']
+      input = input['command'] || input['file_path'] || input if input.is_a?(Hash)
+      # inspect で改行をエスケープし、内容が Actions のワークフローコマンドとして解釈されないようにする
+      puts "- #{denial['tool_name']}: #{input.to_s[0, 300].inspect}"
+    end
+  rescue StandardError => e
+    warn "拒否された操作を取得できませんでした: #{e.class}"
   end
 
   def positive_integer(key)

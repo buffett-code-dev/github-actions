@@ -261,6 +261,44 @@ class CiGateTest < Minitest::Test
     assert_includes @status.comments.last, 'キャンセル'
   end
 
+  def log_denials(content)
+    path = File.join(@directory, 'execution.json')
+    File.write(path, content)
+    @env['EXECUTION_FILE'] = path
+    capture_io { @status.send(:log_permission_denials) }
+  end
+
+  def test_permission_denials_are_logged_without_line_breaks
+    output, = log_denials(JSON.generate([
+      { 'type' => 'system' },
+      { 'type' => 'result', 'permission_denials' => [
+        { 'tool_name' => 'Bash', 'tool_input' => { 'command' => "gh api foo\n::error::injected" } },
+        { 'tool_name' => 'Write', 'tool_input' => { 'file_path' => '/tmp/review.md', 'content' => '本文' } }
+      ] }
+    ]))
+    assert_includes output, '拒否された操作: 2 件'
+    assert_includes output, '- Bash: "gh api foo\\n::error::injected"'
+    assert_includes output, '- Write: "/tmp/review.md"'
+    refute_match(/^::error::/, output)
+  end
+
+  def test_remaining_denials_are_logged_when_tool_input_is_missing
+    output, errors = log_denials(JSON.generate([
+      { 'type' => 'result', 'permission_denials' => [
+        { 'tool_name' => 'Read' },
+        { 'tool_name' => 'Bash', 'tool_input' => { 'command' => 'gh api foo' } }
+      ] }
+    ]))
+    assert_includes output, '- Read: ""'
+    assert_includes output, '- Bash: "gh api foo"'
+    assert_empty errors
+  end
+
+  def test_unreadable_execution_file_does_not_raise
+    _, errors = log_denials('not json')
+    assert_includes errors, '拒否された操作を取得できませんでした'
+  end
+
   def test_current_label_name_is_used
     @env['REVIEW_LABEL'] = 'custom-review'
     @pr['labels'] = [{ 'name' => 'custom-review' }]
@@ -298,6 +336,7 @@ class CiGateTest < Minitest::Test
     cancelled = steps.find { |step| step['id'] == 'notify-cancelled' }
     assert_includes normal.fetch('if'), 'always() && !cancelled()'
     assert_equal 'false', normal.fetch('env').fetch('JOB_CANCELLED')
+    assert_equal '${{ steps.claude.outputs.execution_file }}', normal.fetch('env').fetch('EXECUTION_FILE')
     assert_includes cancelled.fetch('if'), 'cancelled()'
     assert_equal 'true', cancelled.fetch('env').fetch('JOB_CANCELLED')
     assert_equal 'claude', steps[-3].fetch('id')
