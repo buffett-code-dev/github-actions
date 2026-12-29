@@ -282,6 +282,18 @@ class CiGateTest < Minitest::Test
     refute_match(/^::error::/, output)
   end
 
+  def test_remaining_denials_are_logged_when_tool_input_is_missing
+    output, errors = log_denials(JSON.generate([
+      { 'type' => 'result', 'permission_denials' => [
+        { 'tool_name' => 'Read' },
+        { 'tool_name' => 'Bash', 'tool_input' => { 'command' => 'gh api foo' } }
+      ] }
+    ]))
+    assert_includes output, '- Read: ""'
+    assert_includes output, '- Bash: "gh api foo"'
+    assert_empty errors
+  end
+
   def test_unreadable_execution_file_does_not_raise
     _, errors = log_denials('not json')
     assert_includes errors, '拒否された操作を取得できませんでした'

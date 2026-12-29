@@ -147,9 +147,10 @@ class ReviewStatus
     denials = result&.fetch('permission_denials', nil) || []
     puts "権限がなく拒否された操作: #{denials.size} 件"
     denials.each do |denial|
-      input = denial.fetch('tool_input')
+      input = denial['tool_input']
+      input = input['command'] || input['file_path'] || input if input.is_a?(Hash)
       # inspect で改行をエスケープし、内容が Actions のワークフローコマンドとして解釈されないようにする
-      puts "- #{denial.fetch('tool_name')}: #{(input['command'] || input['file_path'] || input.to_s)[0, 300].inspect}"
+      puts "- #{denial['tool_name']}: #{input.to_s[0, 300].inspect}"
     end
   rescue StandardError => e
     warn "拒否された操作を取得できませんでした: #{e.class}"
