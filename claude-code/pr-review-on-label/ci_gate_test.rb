@@ -7,7 +7,7 @@ require_relative 'review_status'
 
 class CiGateTest < Minitest::Test
   class FakeStatus < ReviewStatus
-    attr_accessor :prs, :pages, :fail_endpoint
+    attr_accessor :prs, :pages, :result_pages, :fail_endpoint
     attr_reader :calls, :comments
 
     def initialize(**options)
@@ -27,6 +27,8 @@ class CiGateTest < Minitest::Test
         { 'id' => 99 }
       elsif endpoint.end_with?('/pulls/42')
         @prs.size > 1 ? @prs.shift : @prs.first
+      elsif endpoint.end_with?('/issues/42/comments')
+        @result_pages
       else
         @pages.size > 1 ? @pages.shift : @pages.first
       end
@@ -215,16 +217,58 @@ class CiGateTest < Minitest::Test
     blocked('正の整数')
   end
 
-  def test_review_success_updates_existing_comment
+  def finish_status(*result_pages)
     @env['COMMENT_ID'] = '99'
     @env['CI_URL'] = @run['html_url']
     status = FakeStatus.new(env: @env)
     status.prs = [@pr]
+    status.result_pages = [[{ 'id' => 99, 'user' => { 'id' => 50 }, 'body' => '<!-- claude-review-status -->' }], *result_pages]
+    status
+  end
+
+  def result_comment(head: 'abc123', request_id: 99, author_id: 50)
+    {
+      'id' => 100, 'user' => { 'id' => author_id },
+      'body' => "## レビュー結果: pass\n\n対象コミット: `#{head}`\n\n<!-- claude-review-result:#{request_id} -->",
+      'html_url' => 'https://github.com/example/project/pull/42#issuecomment-100'
+    }
+  end
+
+  def test_review_success_updates_existing_comment_with_verified_result_link
+    result = result_comment
+    status = finish_status([result])
     capture_io { status.finish }
     assert_includes status.comments.last, 'レビュー処理が完了'
-    assert_includes status.comments.last, '結果が投稿されていない場合は Actions のログを確認'
+    assert_includes status.comments.last, result.fetch('html_url')
     assert_includes status.comments.last, @run['html_url']
+    assert status.calls.any? { |endpoint, _, options| endpoint.end_with?('/issues/42/comments') && options.include?('--paginate') }
     assert status.calls.any? { |endpoint, _, _| endpoint.end_with?('/comments/99') }
+  end
+
+  def test_review_success_without_result_fails_and_updates_existing_comment
+    status = finish_status
+    output, = capture_io do
+      assert_raises(ReviewStatus::Error) { status.finish }
+    end
+    assert_includes output, '::error::対象コミットのレビュー結果コメントを確認できませんでした'
+    assert_includes status.comments.last, '対象コミットのレビュー結果コメントを確認できませんでした'
+    assert_includes status.comments.last, 'ラベルを外して付け直してください'
+    assert status.calls.any? { |endpoint, _, options| endpoint.end_with?('/comments/99') && options.include?('PATCH') }
+  end
+
+  def test_unrelated_or_invalid_comments_do_not_count_as_results
+    invalid_heading = result_comment
+    invalid_heading['body'] = invalid_heading['body'].sub('pass', 'unknown')
+    status = finish_status([
+      result_comment(request_id: 98),
+      result_comment(head: 'older-commit'),
+      result_comment(author_id: 51),
+      invalid_heading
+    ])
+    capture_io do
+      error = assert_raises(ReviewStatus::Error) { status.finish }
+      assert_includes error.message, '対象コミットのレビュー結果コメントを確認できませんでした'
+    end
   end
 
   def test_review_failure_and_setup_failure_are_reported
